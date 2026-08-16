@@ -21,3 +21,8 @@ else:
     result = "Invalid operator!"
 
 print("Result:", result)
+
+
+# add these things from me..
+
+print(result) # add this one
