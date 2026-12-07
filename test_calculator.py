@@ -32,6 +32,39 @@ class CalculatorTest(unittest.TestCase):
     def test_format_number(self):
         self.assertEqual(format_number(Decimal("12.500")), "12.5")
 
+    def test_scientific_trigonometry_uses_degree_mode_by_default(self):
+        state = CalculatorState()
+        state.input_digit("9")
+        state.input_digit("0")
+        state.apply_scientific("sin")
+        self.assertEqual(state.display, "1")
+
+    def test_angle_mode_can_switch_to_radians(self):
+        state = CalculatorState()
+        state.toggle_angle_mode()
+        state.input_digit("1")
+        state.apply_scientific("sin")
+        self.assertEqual(state.angle_mode, "RAD")
+        self.assertEqual(state.display, "0.8414709848")
+
+    def test_square_root_and_power(self):
+        state = CalculatorState()
+        state.input_digit("9")
+        state.apply_scientific("√")
+        self.assertEqual(state.display, "3")
+
+        state.input_digit("2")
+        state.choose_operator("^")
+        state.input_digit("3")
+        state.equals()
+        self.assertEqual(state.display, "8")
+
+    def test_scientific_domain_error(self):
+        state = CalculatorState()
+        state.input_digit("0")
+        state.apply_scientific("ln")
+        self.assertEqual(state.display, "Math error")
+
 
 if __name__ == "__main__":
     unittest.main()

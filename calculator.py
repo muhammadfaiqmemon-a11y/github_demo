@@ -1,6 +1,7 @@
 """A desktop calculator with a small, framework-free Tkinter interface."""
 
 from decimal import Decimal, InvalidOperation, getcontext
+import math
 from typing import Optional
 
 import tkinter as tk
@@ -22,6 +23,8 @@ def calculate(left: Decimal, right: Decimal, operator: str) -> Decimal:
         if right == 0:
             raise ZeroDivisionError("Cannot divide by zero")
         return left / right
+    if operator == "^":
+        return left ** right
     raise ValueError("Invalid operator")
 
 
@@ -49,6 +52,7 @@ class CalculatorState:
         self.pending_operator: Optional[str] = None
         self.waiting_for_operand = True
         self.error = False
+        self.angle_mode = "DEG"
 
     def clear(self) -> None:
         self.display = "0"
@@ -57,6 +61,16 @@ class CalculatorState:
         self.pending_operator = None
         self.waiting_for_operand = True
         self.error = False
+
+    def toggle_angle_mode(self) -> None:
+        self.angle_mode = "RAD" if self.angle_mode == "DEG" else "DEG"
+
+    def input_constant(self, value: Decimal, label: str) -> None:
+        if self.error:
+            self.clear()
+        self.display = format_number(value)
+        self.waiting_for_operand = False
+        self.expression = label
 
     def input_digit(self, digit: str) -> None:
         if self.error:
@@ -90,8 +104,8 @@ class CalculatorState:
         if self.pending_operator is not None and not self.waiting_for_operand:
             try:
                 current = calculate(self.stored, current, self.pending_operator)
-            except (ZeroDivisionError, InvalidOperation):
-                self._set_error("Cannot divide by zero")
+            except (ZeroDivisionError, InvalidOperation, OverflowError) as error:
+                self._set_error("Cannot divide by zero" if isinstance(error, ZeroDivisionError) else "Math error")
                 return
             self.stored = current
             self.display = format_number(current)
@@ -113,8 +127,8 @@ class CalculatorState:
             operator = self.pending_operator
             self.expression = f"{format_number(left)} {operator} {format_number(right)} ="
             self.display = format_number(result)
-        except (ZeroDivisionError, InvalidOperation):
-            self._set_error("Cannot divide by zero")
+        except (ZeroDivisionError, InvalidOperation, OverflowError) as error:
+            self._set_error("Cannot divide by zero" if isinstance(error, ZeroDivisionError) else "Math error")
             return
 
         self.stored = None
@@ -135,6 +149,43 @@ class CalculatorState:
             self.display = format_number(value)
         except InvalidOperation:
             self._set_error("Invalid number")
+
+    def apply_scientific(self, function: str) -> None:
+        if self.error:
+            return
+
+        try:
+            value = Decimal(self.display)
+            number = float(value)
+            if function == "sin":
+                result = math.sin(math.radians(number) if self.angle_mode == "DEG" else number)
+            elif function == "cos":
+                result = math.cos(math.radians(number) if self.angle_mode == "DEG" else number)
+            elif function == "tan":
+                result = math.tan(math.radians(number) if self.angle_mode == "DEG" else number)
+            elif function == "√":
+                result = math.sqrt(number)
+            elif function == "x²":
+                result = number ** 2
+            elif function == "1/x":
+                if value == 0:
+                    raise ZeroDivisionError
+                result = 1 / number
+            elif function == "ln":
+                result = math.log(number)
+            elif function == "log":
+                result = math.log10(number)
+            else:
+                raise ValueError(f"Unknown scientific function: {function}")
+
+            result_decimal = Decimal(str(result))
+            if not result_decimal.is_finite():
+                raise OverflowError
+            self.expression = f"{function}({format_number(value)})"
+            self.display = format_number(result_decimal)
+            self.waiting_for_operand = True
+        except (InvalidOperation, ValueError, ZeroDivisionError, OverflowError):
+            self._set_error("Math error")
 
     def backspace(self) -> None:
         if self.error:
@@ -195,35 +246,49 @@ class CalculatorApp(tk.Tk):
         self.display_label.pack(fill="x")
 
         buttons = [
-            ("AC", "function", 0, 0),
-            ("+/-", "function", 0, 1),
-            ("%", "function", 0, 2),
-            ("÷", "operator", 0, 3),
-            ("7", "number", 1, 0),
-            ("8", "number", 1, 1),
-            ("9", "number", 1, 2),
-            ("×", "operator", 1, 3),
-            ("4", "number", 2, 0),
-            ("5", "number", 2, 1),
-            ("6", "number", 2, 2),
-            ("-", "operator", 2, 3),
-            ("1", "number", 3, 0),
-            ("2", "number", 3, 1),
-            ("3", "number", 3, 2),
-            ("+", "operator", 3, 3),
-            ("0", "number", 4, 0),
-            (".", "number", 4, 1),
-            ("⌫", "function", 4, 2),
-            ("=", "equals", 4, 3),
+            ("DEG", "function", 0, 0),
+            ("sin", "scientific", 0, 1),
+            ("cos", "scientific", 0, 2),
+            ("tan", "scientific", 0, 3),
+            ("√", "scientific", 1, 0),
+            ("x²", "scientific", 1, 1),
+            ("xʸ", "scientific", 1, 2),
+            ("1/x", "scientific", 1, 3),
+            ("ln", "scientific", 2, 0),
+            ("log", "scientific", 2, 1),
+            ("π", "scientific", 2, 2),
+            ("e", "scientific", 2, 3),
+            ("AC", "function", 3, 0),
+            ("+/-", "function", 3, 1),
+            ("%", "function", 3, 2),
+            ("÷", "operator", 3, 3),
+            ("7", "number", 4, 0),
+            ("8", "number", 4, 1),
+            ("9", "number", 4, 2),
+            ("×", "operator", 4, 3),
+            ("4", "number", 5, 0),
+            ("5", "number", 5, 1),
+            ("6", "number", 5, 2),
+            ("-", "operator", 5, 3),
+            ("1", "number", 6, 0),
+            ("2", "number", 6, 1),
+            ("3", "number", 6, 2),
+            ("+", "operator", 6, 3),
+            ("0", "number", 7, 0),
+            (".", "number", 7, 1),
+            ("⌫", "function", 7, 2),
+            ("=", "equals", 7, 3),
         ]
 
         colors = {
             "number": ("#303442", "#f7f8fc"),
             "function": ("#454958", "#f7f8fc"),
+            "scientific": ("#343849", "#c5c8ff"),
             "operator": ("#6c63ff", "#ffffff"),
             "equals": ("#ff7a66", "#ffffff"),
         }
 
+        self.angle_mode_button: Optional[tk.Button] = None
         for text, kind, row, column in buttons:
             bg, fg = colors[kind]
             button = tk.Button(
@@ -241,7 +306,9 @@ class CalculatorApp(tk.Tk):
                 command=lambda value=text: self.handle_button(value),
                 cursor="hand2",
             )
-            button.grid(row=row + 1, column=column, padx=5, pady=5, sticky="nsew")
+            button.grid(row=row + 1, column=column, padx=5, pady=4, sticky="nsew")
+            if text in ("DEG", "RAD"):
+                self.angle_mode_button = button
 
         for column in range(4):
             container.grid_columnconfigure(column, weight=1, uniform="buttons")
@@ -249,7 +316,9 @@ class CalculatorApp(tk.Tk):
         self.bind("<Key>", self.handle_keyboard)
 
     def handle_button(self, value: str) -> None:
-        if value == "AC":
+        if value == "DEG" or value == "RAD":
+            self.state.toggle_angle_mode()
+        elif value == "AC":
             self.state.clear()
         elif value in ("+", "-", "×", "÷"):
             self.state.choose_operator(value)
@@ -261,6 +330,14 @@ class CalculatorApp(tk.Tk):
             self.state.toggle_sign()
         elif value == "%":
             self.state.percent()
+        elif value in ("sin", "cos", "tan", "√", "x²", "1/x", "ln", "log"):
+            self.state.apply_scientific(value)
+        elif value == "xʸ":
+            self.state.choose_operator("^")
+        elif value == "π":
+            self.state.input_constant(Decimal(str(math.pi)), "π")
+        elif value == "e":
+            self.state.input_constant(Decimal(str(math.e)), "e")
         elif value == "⌫":
             self.state.backspace()
         elif value.isdigit():
@@ -286,6 +363,8 @@ class CalculatorApp(tk.Tk):
             self.handle_button("%")
 
     def update_display(self) -> None:
+        if self.angle_mode_button is not None:
+            self.angle_mode_button.configure(text=self.state.angle_mode)
         self.expression_label.configure(text=self.state.expression)
         self.display_label.configure(text=self.state.display)
 
